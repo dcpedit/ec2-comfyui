@@ -1,0 +1,11 @@
+{
+  "job_id": "test-92533d1c",
+  "source_audio_s3": "s3://comfyui-models-dp/test-inputs/test-92533d1c/source_audio.mp3",
+  "transcript_s3": "s3://comfyui-models-dp/test-inputs/test-92533d1c/transcript.txt",
+  "image_s3": "s3://comfyui-models-dp/test-inputs/test-92533d1c/person_image.png",
+  "output_s3_bucket": "comfyui-models-dp",
+  "parameters": {
+    "output_format": "mp4",
+    "quality": "medium"
+  }
+}

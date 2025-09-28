@@ -1,0 +1,5 @@
+.env
+output
+.DS_Store
+.ec2_public_ip
+.ec2_instance_id
