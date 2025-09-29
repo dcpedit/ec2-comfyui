@@ -1,8 +1,8 @@
 #!/bin/bash
 
-# EC2 Setup Script for VibeVoice and InfiniteTalk
-# This script creates a g6.xlarge EC2 instance and sets it up to run both applications
-# Usage: ./setup_vibevoice_infinitetalk.sh [--keep-running]
+# EC2 Setup Script for ComfyUI
+# This script creates a g6.xlarge EC2 instance and sets it up to run ComfyUI
+# Usage: ./setup_comfyui.sh [--keep-running]
 
 set -euo pipefail
 
@@ -15,7 +15,7 @@ for arg in "$@"; do
             shift
             ;;
         --help|-h)
-            echo "EC2 Setup Script for VibeVoice and InfiniteTalk"
+            echo "EC2 Setup Script for ComfyUI"
             echo ""
             echo "Usage: $0 [OPTIONS]"
             echo ""
@@ -24,9 +24,8 @@ for arg in "$@"; do
             echo "  --help, -h        Show this help message"
             echo ""
             echo "This script creates and configures a g6.xlarge EC2 instance with:"
-            echo "  - VibeVoice (text-to-speech)"
-            echo "  - InfiniteTalk (audio-driven video generation)"
-            echo "  - EFS mounting for persistent model storage"
+            echo "  - ComfyUI (Stable Diffusion GUI and backend)"
+            echo "  - S3 model storage and syncing"
             exit 0
             ;;
         *)
@@ -55,7 +54,6 @@ for var in "${required_vars[@]}"; do
 done
 
 # Configuration
-EFS_ID="fs-0e6b42e73abe38225"
 INSTANCE_TYPE="g6.xlarge"
 AMI_ID="ami-0866a3c8686eaeeba"  # Ubuntu 24.04 LTS (us-east-1)
 VOLUME_SIZE="150"
@@ -202,7 +200,7 @@ launch_instance() {
         --key-name "$EC2_KEY_NAME" \
         --security-group-ids "$EC2_SECURITY_GROUP" \
         --block-device-mappings "[{\"DeviceName\":\"/dev/sda1\",\"Ebs\":{\"VolumeSize\":$VOLUME_SIZE,\"VolumeType\":\"gp3\"}}]" \
-        --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=VibeVoice-InfiniteTalk},{Key=Project,Value=AI-TTS-VideoGen}]" \
+        --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=ComfyUI},{Key=Project,Value=ComfyUI-StableDiffusion}]" \
         --query 'Instances[0].InstanceId' \
         --output text)
 
@@ -263,10 +261,10 @@ run_setup_script() {
 
     # Run the setup script with environment variables and stream output
     ssh -i "$PRIVATE_KEY" -o StrictHostKeyChecking=no ubuntu@"$public_ip" \
-        "sudo EFS_ID=$EFS_ID AWS_REGION=$AWS_REGION /tmp/setup.sh" 2>&1 | while read line; do
+        "sudo S3_MODEL_BUCKET=$S3_MODEL_BUCKET AWS_REGION=$AWS_REGION /tmp/setup.sh" 2>&1 | while read line; do
             echo "[$(date +'%H:%M:%S')] $line"
             # Check for completion message
-            if echo "$line" | grep -q "EC2 AI environment setup completed successfully"; then
+            if echo "$line" | grep -q "ComfyUI setup completed successfully"; then
                 echo ""
                 echo "=== 🎉 Setup Complete! ==="
             fi
@@ -277,7 +275,7 @@ run_setup_script() {
 
     # Check completion status
     local status=$(ssh -i "$PRIVATE_KEY" -o StrictHostKeyChecking=no ubuntu@"$public_ip" \
-        'if [ -f "/tmp/ec2_ai_setup_complete" ]; then echo "completed"; else echo "not-completed"; fi' 2>/dev/null || echo "unknown")
+        'if [ -f "/tmp/comfyui_setup_complete" ]; then echo "completed"; else echo "not-completed"; fi' 2>/dev/null || echo "unknown")
 
     if [ "$status" = "completed" ]; then
         log "✅ Setup verified as complete!"
@@ -301,7 +299,7 @@ monitor_setup_progress() {
         'timeout 3600 tail -f /tmp/setup.log 2>/dev/null | while read line; do
             echo "[$(date +"%H:%M:%S")] $line"
             # Check for completion message
-            if echo "$line" | grep -q "EC2 AI environment setup completed successfully"; then
+            if echo "$line" | grep -q "ComfyUI setup completed successfully"; then
                 echo ""
                 echo "=== 🎉 Setup Complete! ==="
                 break
@@ -394,7 +392,7 @@ EOF
 
 # Main execution
 main() {
-    log "Starting EC2 setup for VibeVoice and InfiniteTalk..."
+    log "Starting EC2 setup for ComfyUI..."
 
     # Check if AWS CLI is configured
     if ! aws sts get-caller-identity &>/dev/null; then
@@ -461,7 +459,7 @@ main() {
         2)
             log "Starting setup script in background..."
             ssh -i "$PRIVATE_KEY" -o StrictHostKeyChecking=no ubuntu@"$PUBLIC_IP" \
-                "nohup sudo EFS_ID=$EFS_ID AWS_REGION=$AWS_REGION /tmp/setup.sh > /tmp/setup.log 2>&1 &"
+                "nohup sudo S3_MODEL_BUCKET=$S3_MODEL_BUCKET AWS_REGION=$AWS_REGION /tmp/setup.sh > /tmp/setup.log 2>&1 &"
             log "Setup script started in background"
             echo ""
             read -p "Monitor progress now? (y/n): " -n 1 -r
@@ -478,7 +476,7 @@ main() {
             echo ""
             echo "To run setup manually:"
             echo "  ssh -i $PRIVATE_KEY ubuntu@$PUBLIC_IP"
-            echo "  sudo EFS_ID=$EFS_ID AWS_REGION=$AWS_REGION /tmp/setup.sh"
+            echo "  sudo S3_MODEL_BUCKET=$S3_MODEL_BUCKET AWS_REGION=$AWS_REGION /tmp/setup.sh"
             echo ""
             echo "To monitor progress:"
             echo "  tail -f /tmp/setup.log"

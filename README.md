@@ -1,30 +1,28 @@
-# EC2 AI Setup: VibeVoice & InfiniteTalk
+# EC2 ComfyUI Setup
 
-Automated EC2 deployment script for running VibeVoice (text-to-speech) and InfiniteTalk (audio-driven video generation) on AWS infrastructure with S3 model storage.
+Automated EC2 deployment script for running ComfyUI on AWS infrastructure with S3 model storage.
 
 ## Overview
 
-This project provides a complete AWS EC2 setup for two AI applications:
+This project provides a complete AWS EC2 setup for ComfyUI - a powerful and modular Stable Diffusion GUI and backend.
 
-- **[VibeVoice](https://github.com/vibevoice-community/VibeVoice)**: Long-form conversational text-to-speech model (up to 90 minutes, multi-speaker)
-- **[InfiniteTalk](https://github.com/MeiGen-AI/InfiniteTalk)**: Audio-driven video generation for lip-sync and video dubbing
+- **[ComfyUI](https://github.com/comfyanonymous/ComfyUI)**: Node-based interface for Stable Diffusion workflows with advanced features
 
 ## Features
 
-- ✅ **g6.xlarge EC2 instance** with NVIDIA L4 GPU (24GB VRAM)
-- ✅ **S3 integration** for persistent model storage and easy sharing
-- ✅ **Automated dependency installation** (CUDA, PyTorch, conda environments)
-- ✅ **Command-line focused** setup (no web interfaces)
-- ✅ **Cost optimization** with automatic instance stop/start scripts
-- ✅ **Separate conda environments** for each application
-- ✅ **Automatic AWS credential copying** for seamless S3 access
+- **g6.xlarge EC2 instance** with NVIDIA L4 GPU (24GB VRAM)
+- **S3 integration** for persistent model storage and easy sharing
+- **Automated dependency installation** (CUDA, PyTorch, flash-attention-2)
+- **Web-based ComfyUI interface** accessible via browser
+- **Cost optimization** with automatic instance stop/start scripts
+- **Automatic AWS credential copying** for seamless S3 access
 
 ## Prerequisites
 
 - AWS CLI configured with appropriate permissions (credentials at `~/.aws/credentials`)
 - EC2 key pair created
-- Security group with SSH access (port 22)
-- S3 bucket with AI models (configurable via `S3_MODEL_BUCKET` in `.env`)
+- Security group with SSH access (port 22) and HTTP access (port 8188 for ComfyUI)
+- S3 bucket for AI models (configurable via `S3_MODEL_BUCKET` in `.env`)
 
 ## Quick Start
 
@@ -50,92 +48,103 @@ EC2_INSTANCE_TYPE=g6.xlarge
 
 ```bash
 # Make script executable and run
-chmod +x setup_vibevoice_infinitetalk.sh
-./setup_vibevoice_infinitetalk.sh
+chmod +x setup_comfyui.sh
+./setup_comfyui.sh
 ```
 
 **Installation Architecture:**
-- `setup_vibevoice_infinitetalk.sh` - Main orchestration script
-- `setup_on_ec2.sh` - EC2 installation script with idempotency protection
+- `setup_comfyui.sh` - Main orchestration script
+- `setup_on_ec2.sh` - EC2 installation script
 
-Installation takes ~20-30 minutes. The script includes real-time progress monitoring and automatically syncs models from your S3 bucket.
+Installation takes ~20-30 minutes and automatically syncs models from your S3 bucket.
 
 ### 3. Model Storage
 
-Models are automatically synced from your S3 bucket during setup. The setup script:
+Models are automatically synced from your S3 bucket during setup:
 
 1. **Copies your AWS credentials** from `~/.aws/` to the EC2 instance
-2. **Syncs models** from `S3_MODEL_BUCKET` to `/app/models/`
-3. **Maintains sync** - you can re-run sync anytime with:
+2. **Syncs models** from `S3_MODEL_BUCKET` to `/app/ComfyUI/models/`
+3. **Re-sync models** anytime with:
 
 ```bash
 ssh -i ~/.ssh/your-key.pem ubuntu@YOUR_IP
-aws s3 sync s3://your-bucket-name/models /app/models
+aws s3 sync s3://your-bucket-name/models /app/ComfyUI/models
 ```
 
 **To populate your S3 bucket initially:**
 ```bash
 # Download models locally then upload to S3
-huggingface-cli download vibevoice/VibeVoice-7B --local-dir ./models/VibeVoice-7B
-huggingface-cli download Wan-AI/Wan2.1-I2V-14B-480P --local-dir ./models/Wan2.1-I2V-14B-480P
-huggingface-cli download TencentGameMate/chinese-wav2vec2-base --local-dir ./models/chinese-wav2vec2-base
-huggingface-cli download MeiGen-AI/InfiniteTalk --local-dir ./models/InfiniteTalk
+# Example: Stable Diffusion models
+huggingface-cli download stabilityai/stable-diffusion-xl-base-1.0 --local-dir ./models/checkpoints/sdxl-base-1.0
 
 # Upload to S3
 aws s3 sync ./models s3://your-bucket-name/models
 ```
 
-## Usage
-
-### VibeVoice (Text-to-Speech)
-
-```bash
-# Activate environment
-/app/activate_vibevoice.sh
-
-# Single speaker example
-python demo/inference_from_file.py \
-    --model_path /app/models/VibeVoice-7B \
-    --txt_path demo/text_examples/1p_abs.txt \
-    --speaker_names Alice
-
-# Multi-speaker example
-python demo/inference_from_file.py \
-    --model_path /app/models/VibeVoice-7B \
-    --txt_path demo/text_examples/2p_music.txt \
-    --speaker_names Alice Frank
+**ComfyUI Model Directory Structure:**
+```
+models/
+├── checkpoints/          # Stable Diffusion checkpoints
+├── vae/                  # VAE models
+├── loras/                # LoRA models
+├── embeddings/           # Textual inversion embeddings
+├── controlnet/           # ControlNet models
+├── clip/                 # CLIP models
+└── upscale_models/       # Upscaler models
 ```
 
-### InfiniteTalk (Video Generation)
+## Usage
+
+### Accessing ComfyUI
+
+After setup completes, ComfyUI will be accessible at:
+
+```
+http://YOUR_EC2_PUBLIC_IP:8188
+```
+
+The web interface provides a node-based workflow editor for creating complex image generation pipelines.
+
+### Starting ComfyUI Manually
 
 ```bash
-# Activate environment
-/app/activate_infinitetalk.sh
+# SSH into instance
+ssh -i ~/.ssh/your-key.pem ubuntu@YOUR_IP
 
-# Image-to-video generation
-python generate_infinitetalk.py \
-    --ckpt_dir /app/models/Wan2.1-I2V-14B-480P \
-    --wav2vec_dir /app/models/chinese-wav2vec2-base \
-    --infinitetalk_dir /app/models/InfiniteTalk/single/infinitetalk.safetensors \
-    --input_json examples/single_example_image.json \
-    --size infinitetalk-480 \
-    --sample_steps 40 \
-    --mode streaming \
-    --motion_frame 9 \
-    --save_file output_video
+# Start ComfyUI using the startup script
+/app/start_comfyui.sh
+
+# Or manually:
+cd /app/ComfyUI
+python3 main.py --listen 0.0.0.0 --port 8188
+```
+
+### ComfyUI API
+
+ComfyUI also provides a REST API for programmatic access:
+
+```bash
+# Queue a workflow
+curl -X POST http://YOUR_IP:8188/prompt -H "Content-Type: application/json" -d @workflow.json
+
+# Check queue status
+curl http://YOUR_IP:8188/queue
+
+# Get system stats
+curl http://YOUR_IP:8188/system_stats
 ```
 
 ## File Structure
 
 ```
 /app/
-├── VibeVoice/                    # VibeVoice repository
-├── InfiniteTalk/                 # InfiniteTalk repository
-├── models/                       # S3-synced model storage
-├── activate_vibevoice.sh         # Activate VibeVoice environment
-├── activate_infinitetalk.sh      # Activate InfiniteTalk environment
-├── vibevoice_example.sh          # VibeVoice CLI examples
-└── infinitetalk_example.sh       # InfiniteTalk CLI examples
+├── ComfyUI/                      # ComfyUI repository
+│   ├── models/                   # S3-synced model storage
+│   ├── input/                    # Input images
+│   ├── output/                   # Generated outputs
+│   └── custom_nodes/             # Custom node extensions
+├── start_comfyui.sh              # Start ComfyUI server
+└── verify_gpu.sh                 # GPU verification script
 ```
 
 ## Instance Management
@@ -152,22 +161,20 @@ python generate_infinitetalk.py \
 
 ### Check Instance Status
 ```bash
-aws ec2 describe-instances --region $AWS_REGION --instance-ids $(cat .instance_id)
+aws ec2 describe-instances --region $AWS_REGION --instance-ids $(cat .ec2_instance_id)
 ```
 
 ## Environment Details
 
-### VibeVoice Environment
-- **Conda environment**: `vibevoice`
-- **Python**: 3.10
-- **Key dependencies**: torch, transformers, diffusers, librosa
-- **Models**: 1.5B (faster) and 7B (better quality) variants
-
-### InfiniteTalk Environment
-- **Conda environment**: `infinitetalk`
-- **Python**: 3.10
-- **Key dependencies**: torch, xformers, flash-attention, opencv
-- **Models**: Wan2.1-I2V-14B base model + audio conditioning weights
+### ComfyUI Environment
+- **Python**: System Python 3 (Ubuntu 24.04 default)
+- **Installation**: System-wide packages (no virtual environment needed for dedicated instance)
+- **Key dependencies**:
+  - PyTorch 2.4.1 with CUDA 12.1
+  - xformers 0.0.28
+  - flash-attention-2 (compiled from source with nvcc)
+  - transformers, diffusers, safetensors
+  - opencv, pillow, scipy
 
 ## Cost Optimization
 
@@ -183,18 +190,24 @@ aws ec2 describe-instances --region $AWS_REGION --instance-ids $(cat .instance_i
 
 1. **CUDA/GPU not detected**:
    ```bash
-   nvidia-smi  # Should show L4 GPU
+   nvidia-smi
    python -c "import torch; print(torch.cuda.is_available())"
    ```
 
 2. **S3 sync failures**:
    - Check AWS credentials: `aws sts get-caller-identity`
    - Verify S3 access: `aws s3 ls s3://your-bucket-name/`
-   - Re-sync models: `aws s3 sync s3://your-bucket-name/models /app/models`
+   - Re-sync models: `aws s3 sync s3://your-bucket-name/models /app/ComfyUI/models`
 
 3. **Out of memory errors**:
-   - Use smaller models (VibeVoice-1.5B instead of 7B)
-   - Add InfiniteTalk memory optimization flags
+   - Use smaller models or lower resolution settings
+   - Enable model offloading in ComfyUI settings
+   - Use `--lowvram` or `--novram` flags when starting ComfyUI
+
+4. **Cannot access web interface**:
+   - Check security group allows inbound traffic on port 8188
+   - Verify ComfyUI is running: `ps aux | grep main.py`
+   - Check firewall: `sudo ufw status`
 
 ### Logs and Debugging
 
@@ -202,26 +215,49 @@ aws ec2 describe-instances --region $AWS_REGION --instance-ids $(cat .instance_i
 # Installation logs
 tail -f /var/log/cloud-init-output.log
 
-# Environment activation
-source /opt/miniconda3/bin/activate vibevoice
-# or
-source /opt/miniconda3/bin/activate infinitetalk
+# ComfyUI logs (when running via systemd)
+sudo journalctl -u comfyui -f
+
+# Check Python packages
+pip3 list | grep torch
+python3 -c "import torch; print(torch.__version__)"
 ```
 
 ## Security Notes
 
 - AWS credentials are copied from local machine to EC2 instance
-- Instance stops automatically but S3 data persists
-- Models stored in S3 are accessible across instance restarts and regions
+- Models stored in S3 persist across instance restarts
 - SSH key required for instance access
+- ComfyUI web interface is exposed on port 8188 - consider using VPN or IP restrictions for production
 - Consider using IAM roles instead of credentials for production deployments
+
+## Advanced Usage
+
+### Installing Custom Nodes
+
+```bash
+cd /app/ComfyUI/custom_nodes
+git clone https://github.com/username/custom-node-repo.git
+cd custom-node-repo
+pip3 install -r requirements.txt
+```
+
+### Using Different Models
+
+ComfyUI supports various model formats:
+- Stable Diffusion 1.5, 2.x, XL
+- ControlNet
+- LoRA
+- Textual Inversion
+- IP-Adapter
+- AnimateDiff
+
+Place models in the appropriate subdirectory under `/app/ComfyUI/models/`
 
 ## License
 
-This setup script is provided as-is. Individual applications maintain their respective licenses:
-- VibeVoice: MIT License
-- InfiniteTalk: Apache 2.0 License
+This setup script is provided as-is. ComfyUI maintains its own license (GPL-3.0).
 
 ## Contributing
 
-For issues with the setup script, please open an issue. For application-specific problems, refer to the original repositories.
+For setup script issues, please open an issue. For ComfyUI-specific problems, refer to the [official repository](https://github.com/comfyanonymous/ComfyUI).
