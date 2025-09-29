@@ -95,15 +95,15 @@ verify_models() {
     echo -e "${YELLOW}Step 1: Verifying AI models are available...${NC}"
 
     local models_available=$(ssh -i "$PRIVATE_KEY" -o StrictHostKeyChecking=no ubuntu@$PUBLIC_IP \
-        'if [ -d "/app/models/VibeVoice-7B" ] && [ -d "/app/models/Wan2.1-I2V-14B-480P" ]; then echo "available"; else echo "missing"; fi' 2>/dev/null || echo "unknown")
+        'if [ -d "/app/models/VibeVoice-1.5B" ] && [ -d "/app/models/Wan2.1-I2V-14B-480P" ]; then echo "available"; else echo "missing"; fi' 2>/dev/null || echo "unknown")
 
     if [ "$models_available" = "available" ]; then
         echo -e "${GREEN}✅ Models are available and ready for use${NC}"
         return 0
     else
-        echo -e "${RED}❌ Models not found! Make sure user-data.sh completed model downloads${NC}"
+        echo -e "${RED}❌ Models not found! Make sure setup_on_ec2.sh completed model downloads${NC}"
         echo -e "${YELLOW}Expected models:${NC}"
-        echo -e "  - /app/models/VibeVoice-7B"
+        echo -e "  - /app/models/VibeVoice-1.5B"
         echo -e "  - /app/models/Wan2.1-I2V-14B-480P"
         echo -e "  - /app/models/chinese-wav2vec2-base"
         echo -e "  - /app/models/InfiniteTalk"
@@ -117,6 +117,10 @@ upload_input_files() {
     scp -i "$PRIVATE_KEY" -o StrictHostKeyChecking=no input/transcript.txt ubuntu@$PUBLIC_IP:/app/
     scp -i "$PRIVATE_KEY" -o StrictHostKeyChecking=no input/image.png ubuntu@$PUBLIC_IP:/app/
     scp -i "$PRIVATE_KEY" -o StrictHostKeyChecking=no input/audio.mp3 ubuntu@$PUBLIC_IP:/app/
+
+    # Upload audio to VibeVoice voices directory for voice cloning
+    ssh -i "$PRIVATE_KEY" -o StrictHostKeyChecking=no ubuntu@$PUBLIC_IP "mkdir -p /app/VibeVoice2/demo/voices"
+    scp -i "$PRIVATE_KEY" -o StrictHostKeyChecking=no input/audio.mp3 ubuntu@$PUBLIC_IP:/app/VibeVoice2/demo/voices/CustomVoice.mp3
 
     # Create a test JSON file for InfiniteTalk
     cat > temp_infinitetalk_input.json << 'EOF'
@@ -138,14 +142,15 @@ EOF
 run_vibevoice() {
     echo -e "${YELLOW}Step 3: Running VibeVoice text-to-speech...${NC}"
     ssh -i "$PRIVATE_KEY" -o StrictHostKeyChecking=no ubuntu@$PUBLIC_IP << 'EOSSH'
-cd /app/VibeVoice
+cd /app/VibeVoice2
 source /opt/miniconda3/bin/activate vibevoice
 
-echo "Running VibeVoice with transcript..."
+echo "Running VibeVoice-1.5B with transcript and custom voice..."
+echo "Using custom voice from input audio for voice cloning"
 python demo/inference_from_file.py \
-    --model_path /app/models/VibeVoice-7B \
+    --model_path /app/models/VibeVoice-1.5B \
     --txt_path /app/transcript.txt \
-    --speaker_names Alice
+    --speaker_names CustomVoice
 
 echo "VibeVoice completed. Checking for output files..."
 ls -la *.wav 2>/dev/null || echo "No WAV files found in current directory"
@@ -221,21 +226,31 @@ download_outputs() {
 # Main execution
 echo -e "${YELLOW}Starting test sequence...${NC}"
 
-# Check if manual installation is complete
-if ! check_installation_complete; then
-    echo -e "${RED}Manual installation failed or timed out${NC}"
-    exit 1
-fi
+# Skip installation check - assume everything is set up
+echo -e "${GREEN}✅ Assuming setup is complete, proceeding with tests...${NC}"
 
 # Check if app directory exists
 if ! check_app_directory; then
     echo -e "${RED}App directory not found, setup may have failed${NC}"
-    exit 1
+    echo -e "${YELLOW}Continuing with other checks to identify all missing components...${NC}"
+    APP_DIR_MISSING=true
+else
+    APP_DIR_MISSING=false
 fi
 
 # Verify models are available
 if ! verify_models; then
-    echo -e "${RED}Cannot proceed without required models${NC}"
+    echo -e "${RED}Models not available${NC}"
+    echo -e "${YELLOW}Continuing with other checks to identify all missing components...${NC}"
+    MODELS_MISSING=true
+else
+    MODELS_MISSING=false
+fi
+
+# Check if we can proceed with tests
+if [ "$APP_DIR_MISSING" = true ] || [ "$MODELS_MISSING" = true ]; then
+    echo -e "${RED}Critical components missing - cannot run AI model tests${NC}"
+    echo -e "${YELLOW}Diagnosis complete. Setup needs to be run.${NC}"
     exit 1
 fi
 

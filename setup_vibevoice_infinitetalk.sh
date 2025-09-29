@@ -58,7 +58,7 @@ done
 EFS_ID="fs-0e6b42e73abe38225"
 INSTANCE_TYPE="g6.xlarge"
 AMI_ID="ami-0866a3c8686eaeeba"  # Ubuntu 24.04 LTS (us-east-1)
-VOLUME_SIZE="${EC2_VOLUME_SIZE:-150}"
+VOLUME_SIZE="150"
 
 # Colors for output
 RED='\033[0;31m'
@@ -78,18 +78,44 @@ error() {
     echo -e "${RED}[$(date +'%Y-%m-%d %H:%M:%S')] ERROR: $1${NC}"
 }
 
+# Copy AWS credentials to instance
+copy_aws_credentials() {
+    local public_ip="$1"
+
+    # Check if AWS credentials exist locally
+    if [ ! -f ~/.aws/credentials ]; then
+        warn "AWS credentials not found at ~/.aws/credentials. S3 sync may fail."
+        return 1
+    fi
+
+    log "Copying AWS credentials to instance..."
+
+    # Create AWS directory on instance
+    ssh -i "$PRIVATE_KEY" -o StrictHostKeyChecking=no ubuntu@"$public_ip" "mkdir -p ~/.aws"
+
+    # Copy credentials and config
+    scp -i "$PRIVATE_KEY" -o StrictHostKeyChecking=no ~/.aws/credentials ubuntu@"$public_ip":~/.aws/ 2>/dev/null || warn "Failed to copy credentials"
+
+    if [ -f ~/.aws/config ]; then
+        scp -i "$PRIVATE_KEY" -o StrictHostKeyChecking=no ~/.aws/config ubuntu@"$public_ip":~/.aws/ 2>/dev/null || warn "Failed to copy config"
+    fi
+
+    log "AWS credentials copied to instance"
+    return 0
+}
+
 # Copy setup script to instance
 copy_setup_script() {
     local public_ip="$1"
 
-    # Check if user-data.sh exists
-    if [ ! -f "user-data.sh" ]; then
-        error "user-data.sh file not found in current directory"
+    # Check if setup_on_ec2.sh exists
+    if [ ! -f "setup_on_ec2.sh" ]; then
+        error "setup_on_ec2.sh file not found in current directory"
         exit 1
     fi
 
     log "Copying setup script to instance..."
-    scp -i "$PRIVATE_KEY" -o StrictHostKeyChecking=no user-data.sh ubuntu@"$public_ip":/tmp/setup.sh
+    scp -i "$PRIVATE_KEY" -o StrictHostKeyChecking=no setup_on_ec2.sh ubuntu@"$public_ip":/tmp/setup.sh
 
     # Make it executable
     ssh -i "$PRIVATE_KEY" -o StrictHostKeyChecking=no ubuntu@"$public_ip" "chmod +x /tmp/setup.sh"
@@ -395,6 +421,9 @@ main() {
 
     # Copy setup script to instance
     copy_setup_script "$PUBLIC_IP"
+
+    # Copy AWS credentials for S3 access
+    copy_aws_credentials "$PUBLIC_IP"
 
     # Create helper scripts
     create_stop_script
