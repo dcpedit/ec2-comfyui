@@ -55,8 +55,21 @@ done
 
 # Configuration
 INSTANCE_TYPE="g6.xlarge"
-AMI_ID="ami-0866a3c8686eaeeba"  # Ubuntu 24.04 LTS (us-east-1)
 VOLUME_SIZE="150"
+
+# Get the latest Deep Learning AMI with PyTorch 2.8 and Ubuntu 24.04
+log "Fetching latest Deep Learning AMI..."
+AMI_ID=$(aws ssm get-parameter --region us-east-1 \
+    --name /aws/service/deeplearning/ami/x86_64/oss-nvidia-driver-gpu-pytorch-2.8-ubuntu-24.04/latest/ami-id \
+    --query "Parameter.Value" \
+    --output text)
+
+if [ -z "$AMI_ID" ] || [ "$AMI_ID" = "None" ]; then
+    error "Failed to fetch AMI ID from AWS SSM"
+    exit 1
+fi
+
+log "Using AMI: $AMI_ID (Deep Learning AMI - PyTorch 2.8 Ubuntu 24.04)"
 
 # Colors for output
 RED='\033[0;31m'

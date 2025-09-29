@@ -113,13 +113,13 @@ fi
 log "Using system Python..."
 python3 --version
 
-# Install PyTorch with CUDA support
-log "Installing PyTorch 2.4.1 with CUDA 12.1 support..."
-pip3 install --break-system-packages torch==2.4.1 torchvision==0.19.1 torchaudio==2.4.1 --index-url https://download.pytorch.org/whl/cu121
+# Install PyTorch with CUDA support (nightly build for latest features)
+log "Installing PyTorch nightly with CUDA 12.1 support..."
+pip3 install --break-system-packages --pre torch torchvision torchaudio --index-url https://download.pytorch.org/whl/nightly/cu121
 
 # Install xformers
 log "Installing xformers..."
-pip3 install --break-system-packages xformers==0.0.28 --index-url https://download.pytorch.org/whl/cu121
+pip3 install --break-system-packages xformers==0.0.29.post1 --index-url https://download.pytorch.org/whl/cu121
 
 # Install ComfyUI requirements
 log "Installing ComfyUI dependencies..."
@@ -198,13 +198,49 @@ fi
 
 nvcc --version || log "WARNING: nvcc version check failed"
 
+# Install ninja build tool for faster flash-attention compilation
+log "Installing ninja build tool..."
+pip3 install --break-system-packages ninja packaging wheel
+
 # Install flash-attention 2 (requires nvcc compiler)
-log "Installing flash-attention-2 (this may take 10-15 minutes)..."
+log "Installing flash-attention-2 from source (this may take 10-15 minutes)..."
+# Compile from source to ensure compatibility with PyTorch 2.5.1
 # Use MAX_JOBS=4 to limit parallel compilation and avoid OOM errors
-MAX_JOBS=4 pip3 install --break-system-packages flash-attn --no-build-isolation
+MAX_JOBS=4 CUDA_HOME=$CUDA_HOME pip3 install --break-system-packages flash-attn --no-binary flash-attn --no-build-isolation
 
 log "Verifying flash-attention installation..."
 python3 -c "import flash_attn; print('flash-attention version:', flash_attn.__version__)" || log "WARNING: flash-attention import failed, but continuing setup..."
+
+# Test flash-attention CUDA functionality
+log "Testing flash-attention CUDA functionality..."
+python3 << 'EOF'
+import torch
+import flash_attn
+if torch.cuda.is_available():
+    try:
+        from flash_attn import flash_attn_func
+        x = torch.randn(1, 8, 512, 64, device='cuda', dtype=torch.float16)
+        out = flash_attn_func(x, x, x)
+        print(f'✅ Flash Attention CUDA test passed: {out.shape}')
+    except Exception as e:
+        print(f'⚠️ Flash Attention CUDA test failed: {e}')
+EOF
+
+# Install Sage Attention
+log "Installing Sage Attention (triton + sageattention)..."
+pip3 install --break-system-packages triton sageattention
+
+# Test Sage Attention installation
+log "Testing Sage Attention installation..."
+python3 << 'EOF'
+try:
+    import sageattention
+    from sageattention import sageattn
+    print('✅ Sage Attention imported successfully')
+    print('Available functions:', [x for x in dir(sageattention) if not x.startswith('_')])
+except Exception as e:
+    print(f'⚠️ Sage Attention import failed: {e}')
+EOF
 
 # Verify PyTorch CUDA availability
 log "Verifying PyTorch installation..."
@@ -253,19 +289,32 @@ cat > /app/start_comfyui.sh << 'COMFYUI_START'
 #!/bin/bash
 # Start ComfyUI server
 
+# Set standard PATH (includes gcc and other tools)
+export PATH=/usr/local/cuda-12.1/bin:/usr/bin:/bin:/usr/local/bin:$PATH
+export CC=/usr/bin/gcc
+
+# Set CUDA 12.1 environment variables
+export CUDA_HOME=/usr/local/cuda-12.1
+export LD_LIBRARY_PATH=/usr/local/cuda-12.1/lib64:${LD_LIBRARY_PATH:-}
+
 log() {
-    echo "[$(date +'%Y-%m-%d %H:%M:%S')] $1"
+    echo "[$(/usr/bin/date +'%Y-%m-%d %H:%M:%S')] $1"
 }
 
-log "Starting ComfyUI server..."
+log "Starting ComfyUI server with Sage Attention..."
 cd /app/ComfyUI
 
-log "ComfyUI will be available at http://$(curl -s http://169.254.169.254/latest/meta-data/public-ipv4):8188"
+PUBLIC_IP=$(/usr/bin/curl -s http://169.254.169.254/latest/meta-data/public-ipv4 2>/dev/null)
+if [ -z "$PUBLIC_IP" ]; then
+    PUBLIC_IP="YOUR_EC2_IP"
+fi
+
+log "ComfyUI will be available at http://${PUBLIC_IP}:8188"
 log "Press Ctrl+C to stop the server"
 log ""
 
-# Start ComfyUI with optimal settings
-python3 main.py --listen 0.0.0.0 --port 8188
+# Start ComfyUI with Sage Attention enabled
+/usr/bin/python3 main.py --listen 0.0.0.0 --port 8188 --use-sage-attention
 COMFYUI_START
 
 chmod +x /app/start_comfyui.sh
@@ -281,10 +330,11 @@ After=network.target
 Type=simple
 User=ubuntu
 WorkingDirectory=/app/ComfyUI
-Environment="PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-Environment="CUDA_HOME=/usr/local/cuda"
-Environment="LD_LIBRARY_PATH=/usr/local/cuda/lib64"
-ExecStart=/usr/bin/python3 main.py --listen 0.0.0.0 --port 8188
+Environment="PATH=/usr/local/cuda-12.1/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+Environment="CC=/usr/bin/gcc"
+Environment="CUDA_HOME=/usr/local/cuda-12.1"
+Environment="LD_LIBRARY_PATH=/usr/local/cuda-12.1/lib64"
+ExecStart=/usr/bin/python3 main.py --listen 0.0.0.0 --port 8188 --use-sage-attention
 Restart=on-failure
 RestartSec=10
 
