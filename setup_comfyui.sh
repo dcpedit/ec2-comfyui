@@ -8,10 +8,15 @@ set -euo pipefail
 
 # Parse command line arguments
 KEEP_RUNNING=false
+FORCE_SETUP=false
 for arg in "$@"; do
     case $arg in
         --keep-running)
             KEEP_RUNNING=true
+            shift
+            ;;
+        --force-ec2-setup)
+            FORCE_SETUP=true
             shift
             ;;
         --help|-h)
@@ -20,8 +25,9 @@ for arg in "$@"; do
             echo "Usage: $0 [OPTIONS]"
             echo ""
             echo "Options:"
-            echo "  --keep-running    Keep the instance running after setup (default: prompt to stop)"
-            echo "  --help, -h        Show this help message"
+            echo "  --keep-running       Keep the instance running after setup (default: prompt to stop)"
+            echo "  --force-ec2-setup    Force re-run of setup script (removes completion flag)"
+            echo "  --help, -h           Show this help message"
             echo ""
             echo "This script creates and configures a g6.xlarge EC2 instance with:"
             echo "  - ComfyUI (Stable Diffusion GUI and backend)"
@@ -30,7 +36,7 @@ for arg in "$@"; do
             ;;
         *)
             echo "Unknown option: $arg"
-            echo "Usage: $0 [--keep-running] [--help]"
+            echo "Usage: $0 [--keep-running] [--force-ec2-setup] [--help]"
             exit 1
             ;;
     esac
@@ -57,20 +63,6 @@ done
 INSTANCE_TYPE="g6.xlarge"
 VOLUME_SIZE="150"
 
-# Get the latest Deep Learning AMI with PyTorch 2.8 and Ubuntu 24.04
-log "Fetching latest Deep Learning AMI..."
-AMI_ID=$(aws ssm get-parameter --region us-east-1 \
-    --name /aws/service/deeplearning/ami/x86_64/oss-nvidia-driver-gpu-pytorch-2.8-ubuntu-24.04/latest/ami-id \
-    --query "Parameter.Value" \
-    --output text)
-
-if [ -z "$AMI_ID" ] || [ "$AMI_ID" = "None" ]; then
-    error "Failed to fetch AMI ID from AWS SSM"
-    exit 1
-fi
-
-log "Using AMI: $AMI_ID (Deep Learning AMI - PyTorch 2.8 Ubuntu 24.04)"
-
 # Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -88,6 +80,20 @@ warn() {
 error() {
     echo -e "${RED}[$(date +'%Y-%m-%d %H:%M:%S')] ERROR: $1${NC}"
 }
+
+# Get the latest Deep Learning AMI with PyTorch 2.8 and Ubuntu 24.04
+log "Fetching latest Deep Learning AMI..."
+AMI_ID=$(aws ssm get-parameter --region us-east-1 \
+    --name /aws/service/deeplearning/ami/x86_64/oss-nvidia-driver-gpu-pytorch-2.8-ubuntu-24.04/latest/ami-id \
+    --query "Parameter.Value" \
+    --output text)
+
+if [ -z "$AMI_ID" ] || [ "$AMI_ID" = "None" ]; then
+    error "Failed to fetch AMI ID from AWS SSM"
+    exit 1
+fi
+
+log "Using AMI: $AMI_ID (Deep Learning AMI - PyTorch 2.8 Ubuntu 24.04)"
 
 # Copy AWS credentials to instance
 copy_aws_credentials() {
@@ -395,6 +401,26 @@ PUBLIC_IP=$(aws ec2 describe-instances \
     --output text)
 
 echo "$PUBLIC_IP" > .ec2_public_ip
+
+# Wait for SSH to be available
+echo "Waiting for SSH to be available..."
+max_attempts=30
+attempt=1
+while [ $attempt -le $max_attempts ]; do
+    if ssh -i "$PRIVATE_KEY" -o StrictHostKeyChecking=no -o ConnectTimeout=5 ubuntu@"$PUBLIC_IP" echo "SSH ready" 2>/dev/null; then
+        echo "SSH is ready!"
+        break
+    fi
+    echo -n "."
+    sleep 5
+    ((attempt++))
+done
+
+# Ensure AWS credentials are available for root
+echo "Ensuring AWS credentials are available for root user..."
+ssh -i "$PRIVATE_KEY" -o StrictHostKeyChecking=no ubuntu@"$PUBLIC_IP" \
+    "sudo mkdir -p /root/.aws && sudo cp ~/.aws/credentials /root/.aws/ 2>/dev/null && sudo cp ~/.aws/config /root/.aws/ 2>/dev/null || echo 'Note: AWS credentials not found in ~/.aws/'" 2>/dev/null
+
 echo "Instance started successfully!"
 echo "Public IP: $PUBLIC_IP"
 echo "SSH: ssh -i $PRIVATE_KEY ubuntu@$PUBLIC_IP"
@@ -435,6 +461,18 @@ main() {
 
     # Copy AWS credentials for S3 access
     copy_aws_credentials "$PUBLIC_IP"
+
+    # Copy AWS credentials to root for sudo access
+    log "Copying AWS credentials to root user for sudo access..."
+    ssh -i "$PRIVATE_KEY" -o StrictHostKeyChecking=no ubuntu@"$PUBLIC_IP" \
+        "sudo mkdir -p /root/.aws && sudo cp ~/.aws/credentials /root/.aws/ 2>/dev/null && sudo cp ~/.aws/config /root/.aws/ 2>/dev/null || true"
+
+    # Remove setup completion flag if --force-ec2-setup is specified
+    if [ "$FORCE_SETUP" = true ]; then
+        log "Removing setup completion flag (--force-ec2-setup specified)..."
+        ssh -i "$PRIVATE_KEY" -o StrictHostKeyChecking=no ubuntu@"$PUBLIC_IP" \
+            "sudo rm -f /tmp/comfyui_setup_complete && echo 'Setup completion flag removed'"
+    fi
 
     # Create helper scripts
     create_stop_script

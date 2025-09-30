@@ -25,6 +25,26 @@ PUBLIC_IP=$(aws ec2 describe-instances \
     --output text)
 
 echo "$PUBLIC_IP" > .ec2_public_ip
+
+# Wait for SSH to be available
+echo "Waiting for SSH to be available..."
+max_attempts=30
+attempt=1
+while [ $attempt -le $max_attempts ]; do
+    if ssh -i "$PRIVATE_KEY" -o StrictHostKeyChecking=no -o ConnectTimeout=5 ubuntu@"$PUBLIC_IP" echo "SSH ready" 2>/dev/null; then
+        echo "SSH is ready!"
+        break
+    fi
+    echo -n "."
+    sleep 5
+    ((attempt++))
+done
+
+# Ensure AWS credentials are available for root
+echo "Ensuring AWS credentials are available for root user..."
+ssh -i "$PRIVATE_KEY" -o StrictHostKeyChecking=no ubuntu@"$PUBLIC_IP" \
+    "sudo mkdir -p /root/.aws && sudo cp ~/.aws/credentials /root/.aws/ 2>/dev/null && sudo cp ~/.aws/config /root/.aws/ 2>/dev/null || echo 'Note: AWS credentials not found in ~/.aws/'" 2>/dev/null
+
 echo "Instance started successfully!"
 echo "Public IP: $PUBLIC_IP"
 echo "SSH: ssh -i $PRIVATE_KEY ubuntu@$PUBLIC_IP"
