@@ -20,13 +20,13 @@ log() {
     echo "[$(date +'%Y-%m-%d %H:%M:%S')] $1"
 }
 
-# Install pip3 if not available
-if ! command -v pip3 &> /dev/null; then
-    log "Installing pip3..."
+# Install python3-venv if not available
+if ! dpkg -l | grep -q python3-venv; then
+    log "Installing python3-venv..."
     apt-get update
-    apt-get install -y python3-pip
+    apt-get install -y python3-venv python3-pip
 else
-    log "pip3 already available"
+    log "python3-venv already available"
 fi
 
 # Install AWS CLI v2 (skip if already exists)
@@ -58,20 +58,38 @@ else
     log "ComfyUI repository already exists, skipping..."
 fi
 
+cd /app/ComfyUI
+
+# Create virtual environment
+log "Creating Python virtual environment..."
+if [ ! -d "venv" ]; then
+    python3 -m venv venv
+    log "Virtual environment created"
+else
+    log "Virtual environment already exists, skipping..."
+fi
+
+# Activate virtual environment
+log "Activating virtual environment..."
+source venv/bin/activate
+
+# Upgrade pip in venv
+log "Upgrading pip..."
+pip install --upgrade pip
+
 # Install ComfyUI base requirements
 log "Installing ComfyUI base requirements..."
-cd /app/ComfyUI
 if [ -f "requirements.txt" ]; then
-    pip3 install --break-system-packages -r requirements.txt || log "WARNING: Some ComfyUI requirements failed to install"
+    pip install -r requirements.txt || log "WARNING: Some ComfyUI requirements failed to install"
 else
     log "WARNING: ComfyUI requirements.txt not found"
 fi
 
 # Verify critical PyTorch packages
 log "Verifying PyTorch installation..."
-python3 -c "import torch, torchvision, torchaudio; print('PyTorch packages verified')" || {
+python -c "import torch, torchvision, torchaudio; print('PyTorch packages verified')" || {
     log "WARNING: PyTorch verification failed, attempting individual installation..."
-    pip3 install --break-system-packages torch torchvision torchaudio
+    pip install torch torchvision torchaudio
 }
 
 # Install custom nodes
@@ -93,7 +111,7 @@ log "Installing requirements for custom nodes..."
 for node_dir in */; do
     if [ -f "${node_dir}requirements.txt" ]; then
         log "Installing requirements for ${node_dir}..."
-        pip3 install --break-system-packages -r "${node_dir}requirements.txt" || log "WARNING: Some requirements for ${node_dir} failed to install"
+        pip install -r "${node_dir}requirements.txt" || log "WARNING: Some requirements for ${node_dir} failed to install"
     fi
 done
 
@@ -122,7 +140,7 @@ else
     # Run sync with progress
     if aws s3 sync "s3://$S3_MODEL_BUCKET/comfyui/models" /app/ComfyUI/models 2>&1 | while read line; do
         if echo "$line" | grep -q "download:"; then
-            local filename=$(echo "$line" | sed 's/.*download: s3:\/\/[^\/]*\/\(.*\) to .*/\1/')
+            filename=$(echo "$line" | sed 's/.*download: s3:\/\/[^\/]*\/\(.*\) to .*/\1/')
             log "⬇️  Downloading: $filename"
         elif [ -n "$line" ]; then
             log "$line"
@@ -138,11 +156,11 @@ fi
 
 # Install Sage Attention
 log "Installing Sage Attention (triton + sageattention)..."
-pip3 install --break-system-packages triton sageattention
+pip install triton sageattention
 
 # Test Sage Attention installation
 log "Testing Sage Attention installation..."
-python3 << 'EOF'
+python << 'EOF'
 try:
     import sageattention
     from sageattention import sageattn
@@ -173,6 +191,9 @@ log() {
 log "Starting ComfyUI server with Sage Attention..."
 cd /app/ComfyUI
 
+# Activate virtual environment
+source venv/bin/activate
+
 PUBLIC_IP=$(/usr/bin/curl -s http://169.254.169.254/latest/meta-data/public-ipv4 2>/dev/null)
 if [ -z "$PUBLIC_IP" ]; then
     PUBLIC_IP="YOUR_EC2_IP"
@@ -183,7 +204,7 @@ log "Press Ctrl+C to stop the server"
 log ""
 
 # Start ComfyUI with Sage Attention enabled
-/usr/bin/python3 main.py --listen 0.0.0.0 --port 8188 --use-sage-attention
+python main.py --listen 0.0.0.0 --port 8188 --use-sage-attention
 COMFYUI_START
 
 chmod +x /app/start_comfyui.sh
@@ -203,7 +224,7 @@ Environment="PATH=/usr/local/cuda-12.1/bin:/usr/local/sbin:/usr/local/bin:/usr/s
 Environment="CC=/usr/bin/gcc"
 Environment="CUDA_HOME=/usr/local/cuda-12.1"
 Environment="LD_LIBRARY_PATH=/usr/local/cuda-12.1/lib64"
-ExecStart=/usr/bin/python3 main.py --listen 0.0.0.0 --port 8188 --use-sage-attention
+ExecStart=/app/ComfyUI/venv/bin/python main.py --listen 0.0.0.0 --port 8188 --use-sage-attention
 Restart=on-failure
 RestartSec=10
 

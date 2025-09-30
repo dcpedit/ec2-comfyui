@@ -60,8 +60,8 @@ for var in "${required_vars[@]}"; do
 done
 
 # Configuration
-INSTANCE_TYPE="g6.xlarge"
-VOLUME_SIZE="150"
+INSTANCE_TYPE="${EC2_INSTANCE_TYPE:-g6.xlarge}"
+VOLUME_SIZE="${EC2_VOLUME_SIZE:-150}"
 
 # Colors for output
 RED='\033[0;31m'

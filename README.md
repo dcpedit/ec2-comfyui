@@ -116,7 +116,8 @@ ssh -i ~/.ssh/your-key.pem ubuntu@YOUR_IP
 
 # Or manually:
 cd /app/ComfyUI
-python3 main.py --listen 0.0.0.0 --port 8188
+source venv/bin/activate
+python main.py --listen 0.0.0.0 --port 8188
 ```
 
 ### ComfyUI API
@@ -139,6 +140,7 @@ curl http://YOUR_IP:8188/system_stats
 ```
 /app/
 ├── ComfyUI/                      # ComfyUI repository
+│   ├── venv/                     # Python virtual environment
 │   ├── models/                   # S3-synced model storage
 │   ├── input/                    # Input images
 │   ├── output/                   # Generated outputs
@@ -167,14 +169,14 @@ aws ec2 describe-instances --region $AWS_REGION --instance-ids $(cat .ec2_instan
 ## Environment Details
 
 ### ComfyUI Environment
-- **Python**: System Python 3 (Ubuntu 24.04 default)
-- **Installation**: System-wide packages (no virtual environment needed for dedicated instance)
+- **Python**: Python 3 in virtual environment at `/app/ComfyUI/venv`
+- **Installation**: Virtual environment (venv) for clean dependency management
 - **Key dependencies**:
-  - PyTorch 2.4.1 with CUDA 12.1
-  - xformers 0.0.28
-  - flash-attention-2 (compiled from source with nvcc)
-  - transformers, diffusers, safetensors
-  - opencv, pillow, scipy
+  - PyTorch 2.8.0 with CUDA 12.8
+  - torchvision, torchaudio, torchsde
+  - triton, sageattention (for optimized attention)
+  - transformers, tokenizers, safetensors
+  - aiohttp, pillow, scipy, numpy
 
 ## Cost Optimization
 
@@ -191,6 +193,7 @@ aws ec2 describe-instances --region $AWS_REGION --instance-ids $(cat .ec2_instan
 1. **CUDA/GPU not detected**:
    ```bash
    nvidia-smi
+   cd /app/ComfyUI && source venv/bin/activate
    python -c "import torch; print(torch.cuda.is_available())"
    ```
 
@@ -219,8 +222,9 @@ tail -f /var/log/cloud-init-output.log
 sudo journalctl -u comfyui -f
 
 # Check Python packages
-pip3 list | grep torch
-python3 -c "import torch; print(torch.__version__)"
+cd /app/ComfyUI && source venv/bin/activate
+pip list | grep torch
+python -c "import torch; print(torch.__version__)"
 ```
 
 ## Security Notes
@@ -236,10 +240,12 @@ python3 -c "import torch; print(torch.__version__)"
 ### Installing Custom Nodes
 
 ```bash
-cd /app/ComfyUI/custom_nodes
+cd /app/ComfyUI
+source venv/bin/activate
+cd custom_nodes
 git clone https://github.com/username/custom-node-repo.git
 cd custom-node-repo
-pip3 install -r requirements.txt
+pip install -r requirements.txt
 ```
 
 ### Using Different Models
