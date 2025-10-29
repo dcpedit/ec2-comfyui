@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ComfyUI InfiniteTalk - Web Interface</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .connection-indicator {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            display: inline-block;
+            margin-right: 8px;
+        }
+        .connection-indicator.connected {
+            background-color: #10b981;
+            box-shadow: 0 0 8px #10b981;
+        }
+        .connection-indicator.disconnected {
+            background-color: #ef4444;
+        }
+        .connection-indicator.connecting {
+            background-color: #f59e0b;
+            animation: pulse 1.5s ease-in-out infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        .progress-bar {
+            transition: width 0.3s ease;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen">
+    <div class="container mx-auto px-4 py-8 max-w-6xl">
+        <header class="mb-8">
+            <h1 class="text-4xl font-bold text-gray-800 mb-2">ComfyUI InfiniteTalk</h1>
+            <p class="text-gray-600">Generate talking videos from images and audio</p>
+        </header>
+
+        <!-- Connection Status -->
+        <div class="bg-white rounded-lg shadow-md p-4 mb-6">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center">
+                    <span class="connection-indicator disconnected" id="connectionIndicator"></span>
+                    <span class="font-semibold text-gray-700">Status:</span>
+                    <span class="ml-2 text-gray-600" id="connectionStatus">Not Connected</span>
+                </div>
+                <div class="flex items-center gap-4">
+                    <div>
+                        <label class="text-sm text-gray-600 mr-2">ComfyUI URL:</label>
+                        <input type="text" id="serverUrl" class="px-3 py-1 border border-gray-300 rounded text-sm w-64" placeholder="http://127.0.0.1:8188">
+                    </div>
+                    <button onclick="testConnection()" class="px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600 transition">
+                        Test Connection
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <!-- Input Parameters -->
+            <div class="bg-white rounded-lg shadow-md p-6">
+                <h2 class="text-2xl font-semibold text-gray-800 mb-4">Parameters</h2>
+
+                <form id="workflowForm" onsubmit="submitWorkflow(event)">
+                    <!-- Image Input -->
+                    <div class="mb-4">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Input Image</label>
+                        <input type="text" id="inputImage" value="scarlett.png"
+                               class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 mb-2"
+                               placeholder="image.png">
+                        <div class="flex gap-2">
+                            <input type="file" id="imageFile" accept="image/*" class="flex-1 text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100">
+                            <button type="button" onclick="uploadImage()" id="uploadImageBtn"
+                                    class="px-4 py-2 bg-blue-500 text-white rounded-md hover:bg-blue-600 transition text-sm disabled:bg-gray-400">
+                                Upload
+                            </button>
+                        </div>
+                        <p class="text-xs text-gray-500 mt-1">Enter filename or upload a new image</p>
+                    </div>
+
+                    <!-- Audio Input -->
+                    <div class="mb-4">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Audio File</label>
+                        <input type="text" id="audioFile" value="blackwidow.flac"
+                               class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 mb-2"
+                               placeholder="audio.flac">
+                        <div class="flex gap-2">
+                            <input type="file" id="audioFileInput" accept="audio/*" class="flex-1 text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100">
+                            <button type="button" onclick="uploadAudio()" id="uploadAudioBtn"
+                                    class="px-4 py-2 bg-blue-500 text-white rounded-md hover:bg-blue-600 transition text-sm disabled:bg-gray-400">
+                                Upload
+                            </button>
+                        </div>
+                        <p class="text-xs text-gray-500 mt-1">Enter filename or upload a new audio file</p>
+                    </div>
+
+                    <!-- Positive Prompt -->
+                    <div class="mb-4">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Positive Prompt</label>
+                        <textarea id="positivePrompt" rows="2"
+                                  class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500">a man is talking</textarea>
+                    </div>
+
+                    <!-- Negative Prompt -->
+                    <div class="mb-4">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Negative Prompt</label>
+                        <textarea id="negativePrompt" rows="3"
+                                  class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500">bright tones, overexposed, static, blurred details, subtitles, style, works, paintings, images, static, overall gray, worst quality, low quality, JPEG compression residue, ugly, incomplete, extra fingers, poorly drawn hands, poorly drawn faces, deformed, disfigured, misshapen limbs, fused fingers, still picture, messy background, three legs, many people in the background, walking backwards</textarea>
+                    </div>
+
+                    <!-- Dimensions -->
+                    <div class="grid grid-cols-2 gap-4 mb-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-2">Width</label>
+                            <input type="number" id="width" value="512" min="256" max="1024" step="64"
+                                   class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-2">Height</label>
+                            <input type="number" id="height" value="512" min="256" max="1024" step="64"
+                                   class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        </div>
+                    </div>
+
+                    <!-- Advanced Settings -->
+                    <details class="mb-4">
+                        <summary class="cursor-pointer text-sm font-medium text-gray-700 mb-2">Advanced Settings</summary>
+                        <div class="mt-3 space-y-3 pl-4">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Seed</label>
+                                <div class="flex gap-2">
+                                    <input type="number" id="seed" value="2"
+                                           class="flex-1 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                    <button type="button" onclick="randomizeSeed()"
+                                            class="px-4 py-2 bg-gray-500 text-white rounded hover:bg-gray-600 transition">
+                                        Random
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Steps</label>
+                                <input type="number" id="steps" value="6" min="1" max="50"
+                                       class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">CFG Scale</label>
+                                <input type="number" id="cfg" value="1.0" min="1" max="20" step="0.5"
+                                       class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Shift</label>
+                                <input type="number" id="shift" value="11" min="1" max="20" step="0.5"
+                                       class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Max Frames</label>
+                                <input type="number" id="maxFrames" value="275" min="10" max="1000"
+                                       class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Frame Rate</label>
+                                <input type="number" id="frameRate" value="25" min="10" max="60"
+                                       class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Scheduler</label>
+                                <select id="scheduler"
+                                        class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                    <option value="dpm++_sde">DPM++ SDE</option>
+                                    <option value="normal">Normal</option>
+                                    <option value="karras">Karras</option>
+                                    <option value="exponential">Exponential</option>
+                                </select>
+                            </div>
+                        </div>
+                    </details>
+
+                    <!-- Submit Button -->
+                    <button type="submit" id="generateBtn"
+                            class="w-full py-3 bg-green-600 text-white font-semibold rounded-lg hover:bg-green-700 transition disabled:bg-gray-400 disabled:cursor-not-allowed">
+                        Generate Video
+                    </button>
+                </form>
+            </div>
+
+            <!-- Output Panel -->
+            <div class="bg-white rounded-lg shadow-md p-6">
+                <h2 class="text-2xl font-semibold text-gray-800 mb-4">Output</h2>
+
+                <!-- Progress -->
+                <div id="progressSection" class="mb-6 hidden">
+                    <div class="mb-2">
+                        <span class="text-sm font-medium text-gray-700">Progress</span>
+                        <span class="text-sm text-gray-600 ml-2" id="progressText">Initializing...</span>
+                    </div>
+                    <div class="w-full bg-gray-200 rounded-full h-4 overflow-hidden">
+                        <div id="progressBar" class="progress-bar bg-blue-600 h-4 rounded-full" style="width: 0%"></div>
+                    </div>
+                    <div class="mt-2 text-xs text-gray-500" id="currentNode"></div>
+                </div>
+
+                <!-- Error Display -->
+                <div id="errorSection" class="mb-6 hidden">
+                    <div class="bg-red-50 border border-red-200 rounded-lg p-4">
+                        <div class="flex items-start">
+                            <svg class="w-5 h-5 text-red-600 mt-0.5 mr-2" fill="currentColor" viewBox="0 0 20 20">
+                                <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd"/>
+                            </svg>
+                            <div class="flex-1">
+                                <h3 class="text-sm font-semibold text-red-800">Error</h3>
+                                <p class="text-sm text-red-700 mt-1" id="errorMessage"></p>
+                            </div>
+                            <button onclick="hideError()" class="text-red-400 hover:text-red-600">
+                                <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
+                                    <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd"/>
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Video Result -->
+                <div id="resultSection" class="hidden">
+                    <div class="mb-4">
+                        <video id="resultVideo" controls class="w-full rounded-lg border border-gray-300">
+                            Your browser does not support the video tag.
+                        </video>
+                    </div>
+                    <div class="flex gap-2">
+                        <button onclick="downloadVideo()"
+                                class="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition">
+                            Download Video
+                        </button>
+                        <button onclick="clearResults()"
+                                class="px-4 py-2 bg-gray-500 text-white rounded-lg hover:bg-gray-600 transition">
+                            Clear
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Placeholder -->
+                <div id="placeholderSection" class="text-center py-12">
+                    <svg class="mx-auto h-24 w-24 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                    </svg>
+                    <p class="mt-4 text-gray-600">Generated video will appear here</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Execution Log -->
+        <div class="bg-white rounded-lg shadow-md p-6 mt-6">
+            <h2 class="text-xl font-semibold text-gray-800 mb-4">Execution Log</h2>
+            <div id="executionLog" class="bg-gray-50 rounded p-4 font-mono text-xs text-gray-700 max-h-64 overflow-y-auto">
+                <div class="text-gray-500">Ready to generate...</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Global state
+        let ws = null;
+        let currentPromptId = null;
+        let serverUrl = '';
+        let workflowTemplate = null;
+
+        // Initialize on page load
+        window.addEventListener('DOMContentLoaded', async () => {
+            await loadWorkflow();
+            log('Application initialized');
+            log('Please enter your ComfyUI server URL and click "Test Connection"');
+        });
+
+        // Load workflow template
+        async function loadWorkflow() {
+            try {
+                const response = await fetch('workflow.json');
+                workflowTemplate = await response.json();
+                log('✓ Workflow template loaded');
+            } catch (error) {
+                log(`✗ Failed to load workflow: ${error.message}`);
+                showError('Failed to load workflow template. Please ensure workflow.json exists.');
+            }
+        }
+
+        // Test connection to ComfyUI server
+        async function testConnection() {
+            let url = document.getElementById('serverUrl').value.trim();
+
+            if (!url) {
+                showError('Please enter a ComfyUI server URL');
+                return false;
+            }
+
+            // Remove trailing slash if present
+            if (url.endsWith('/')) {
+                url = url.slice(0, -1);
+            }
+
+            // Add http:// if no protocol specified
+            if (!url.startsWith('http://') && !url.startsWith('https://')) {
+                url = 'http://' + url;
+            }
+
+            serverUrl = url;
+            document.getElementById('serverUrl').value = url;
+
+            updateConnectionStatus('connecting', 'Testing connection...');
+            log(`Testing connection to ${serverUrl}...`);
+
+            try {
+                const response = await fetch(`${serverUrl}/system_stats`, {
+                    method: 'GET',
+                    mode: 'cors'
+                });
+
+                if (response.ok) {
+                    updateConnectionStatus('connected', 'Connected');
+                    log('✓ Connection successful');
+                    const data = await response.json();
+                    log(`ComfyUI version: ${data.system.comfyui_version}`);
+                    return true;
+                } else {
+                    throw new Error(`HTTP ${response.status}`);
+                }
+            } catch (error) {
+                updateConnectionStatus('disconnected', 'Connection failed');
+                log(`✗ Connection failed: ${error.message}`);
+
+                // Provide more helpful error message
+                let errorMsg = `Cannot connect to ComfyUI server at ${serverUrl}.\n\n`;
+
+                if (error.message.includes('Failed to fetch') || error.name === 'TypeError') {
+                    errorMsg += '⚠️ This looks like a CORS (Cross-Origin) issue.\n\n';
+                    errorMsg += 'Solution: Restart ComfyUI with CORS enabled:\n';
+                    errorMsg += 'python main.py --listen 0.0.0.0 --enable-cors-header\n\n';
+                    errorMsg += 'Alternative: The server may be unreachable. Check firewall settings.';
+                } else if (error.message.includes('NetworkError')) {
+                    errorMsg += 'The server is not reachable. Check:\n';
+                    errorMsg += '• ComfyUI is running\n';
+                    errorMsg += '• Firewall allows port 8188\n';
+                    errorMsg += '• URL is correct';
+                } else {
+                    errorMsg += `Error: ${error.message}`;
+                }
+
+                showError(errorMsg);
+                return false;
+            }
+        }
+
+        // Update connection status indicator
+        function updateConnectionStatus(status, text) {
+            const indicator = document.getElementById('connectionIndicator');
+            const statusText = document.getElementById('connectionStatus');
+
+            indicator.className = `connection-indicator ${status}`;
+            statusText.textContent = text;
+        }
+
+        // Generate random seed
+        function randomizeSeed() {
+            const seed = Math.floor(Math.random() * 1000000000);
+            document.getElementById('seed').value = seed;
+            log(`Generated random seed: ${seed}`);
+        }
+
+        // Upload image file
+        async function uploadImage() {
+            const fileInput = document.getElementById('imageFile');
+            const file = fileInput.files[0];
+
+            if (!file) {
+                showError('Please select an image file to upload');
+                return;
+            }
+
+            if (!serverUrl) {
+                showError('Please connect to ComfyUI server first');
+                return;
+            }
+
+            const uploadBtn = document.getElementById('uploadImageBtn');
+            uploadBtn.disabled = true;
+            uploadBtn.textContent = 'Uploading...';
+
+            try {
+                const formData = new FormData();
+                formData.append('image', file);
+                formData.append('overwrite', 'true');
+
+                log(`Uploading image: ${file.name} (${(file.size / 1024).toFixed(2)} KB)`);
+
+                const response = await fetch(`${serverUrl}/upload/image`, {
+                    method: 'POST',
+                    body: formData
+                });
+
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                }
+
+                const result = await response.json();
+                const uploadedFilename = result.name;
+
+                // Update the input field with the uploaded filename
+                document.getElementById('inputImage').value = uploadedFilename;
+
+                log(`✓ Image uploaded successfully: ${uploadedFilename}`);
+
+                // Clear the file input
+                fileInput.value = '';
+
+            } catch (error) {
+                log(`✗ Image upload failed: ${error.message}`);
+                showError(`Failed to upload image: ${error.message}`);
+            } finally {
+                uploadBtn.disabled = false;
+                uploadBtn.textContent = 'Upload';
+            }
+        }
+
+        // Upload audio file
+        async function uploadAudio() {
+            const fileInput = document.getElementById('audioFileInput');
+            const file = fileInput.files[0];
+
+            if (!file) {
+                showError('Please select an audio file to upload');
+                return;
+            }
+
+            if (!serverUrl) {
+                showError('Please connect to ComfyUI server first');
+                return;
+            }
+
+            const uploadBtn = document.getElementById('uploadAudioBtn');
+            uploadBtn.disabled = true;
+            uploadBtn.textContent = 'Uploading...';
+
+            try {
+                const formData = new FormData();
+                formData.append('image', file);  // ComfyUI uses 'image' field for all uploads to /upload/image
+                formData.append('overwrite', 'true');
+
+                log(`Uploading audio: ${file.name} (${(file.size / 1024).toFixed(2)} KB)`);
+
+                const response = await fetch(`${serverUrl}/upload/image`, {
+                    method: 'POST',
+                    body: formData
+                });
+
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                }
+
+                const result = await response.json();
+                const uploadedFilename = result.name;
+
+                // Update the input field with the uploaded filename
+                document.getElementById('audioFile').value = uploadedFilename;
+
+                log(`✓ Audio uploaded successfully: ${uploadedFilename}`);
+
+                // Clear the file input
+                fileInput.value = '';
+
+            } catch (error) {
+                log(`✗ Audio upload failed: ${error.message}`);
+                showError(`Failed to upload audio: ${error.message}`);
+            } finally {
+                uploadBtn.disabled = false;
+                uploadBtn.textContent = 'Upload';
+            }
+        }
+
+        // Submit workflow to ComfyUI
+        async function submitWorkflow(event) {
+            event.preventDefault();
+
+            // Check if workflow is loaded
+            if (!workflowTemplate) {
+                showError('Workflow template not loaded. Please refresh the page.');
+                return;
+            }
+
+            // Test connection first
+            const connected = await testConnection();
+            if (!connected) return;
+
+            // Get form values
+            const params = {
+                inputImage: document.getElementById('inputImage').value,
+                audioFile: document.getElementById('audioFile').value,
+                positivePrompt: document.getElementById('positivePrompt').value,
+                negativePrompt: document.getElementById('negativePrompt').value,
+                width: parseInt(document.getElementById('width').value),
+                height: parseInt(document.getElementById('height').value),
+                seed: parseInt(document.getElementById('seed').value),
+                steps: parseInt(document.getElementById('steps').value),
+                cfg: parseFloat(document.getElementById('cfg').value),
+                shift: parseFloat(document.getElementById('shift').value),
+                maxFrames: parseInt(document.getElementById('maxFrames').value),
+                frameRate: parseInt(document.getElementById('frameRate').value),
+                scheduler: document.getElementById('scheduler').value
+            };
+
+            log('Preparing workflow with parameters:', params);
+
+            // Create workflow from template
+            const workflow = JSON.parse(JSON.stringify(workflowTemplate));
+
+            // Update workflow with form values
+            workflow["284"].inputs.image = params.inputImage;
+            workflow["125"].inputs.audio = params.audioFile;
+            workflow["241"].inputs.positive_prompt = params.positivePrompt;
+            workflow["241"].inputs.negative_prompt = params.negativePrompt;
+            workflow["245"].inputs.value = params.width;
+            workflow["246"].inputs.value = params.height;
+            workflow["128"].inputs.seed = params.seed;
+            workflow["128"].inputs.steps = params.steps;
+            workflow["128"].inputs.cfg = params.cfg;
+            workflow["128"].inputs.shift = params.shift;
+            workflow["270"].inputs.value = params.maxFrames;
+            workflow["131"].inputs.frame_rate = params.frameRate;
+            workflow["128"].inputs.scheduler = params.scheduler;
+
+            // Generate client ID and prompt ID
+            const clientId = generateUUID();
+            currentPromptId = generateUUID();
+
+            // Connect WebSocket
+            connectWebSocket(clientId);
+
+            // Queue prompt
+            try {
+                const payload = {
+                    prompt: workflow,
+                    client_id: clientId,
+                    prompt_id: currentPromptId
+                };
+
+                log('Submitting workflow to ComfyUI...');
+                const response = await fetch(`${serverUrl}/prompt`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(payload)
+                });
+
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                }
+
+                const result = await response.json();
+                log(`Workflow queued successfully. Prompt ID: ${result.prompt_id}`);
+
+                if (result.node_errors && Object.keys(result.node_errors).length > 0) {
+                    showError(`Node errors: ${JSON.stringify(result.node_errors)}`);
+                    return;
+                }
+
+                // Show progress
+                showProgress();
+                disableForm(true);
+
+            } catch (error) {
+                log(`✗ Error submitting workflow: ${error.message}`);
+                showError(`Failed to submit workflow: ${error.message}`);
+            }
+        }
+
+        // Connect to WebSocket for progress monitoring
+        function connectWebSocket(clientId) {
+            if (ws) {
+                ws.close();
+            }
+
+            // Convert http:// to ws:// and https:// to wss://
+            const wsUrl = serverUrl.replace(/^http:\/\//, 'ws://').replace(/^https:\/\//, 'wss://') + `/ws?clientId=${clientId}`;
+            log(`Connecting to WebSocket: ${wsUrl}`);
+
+            ws = new WebSocket(wsUrl);
+
+            ws.onopen = () => {
+                log('✓ WebSocket connected');
+                updateConnectionStatus('connected', 'Connected (WebSocket)');
+            };
+
+            ws.onmessage = (event) => {
+                if (typeof event.data === 'string') {
+                    const message = JSON.parse(event.data);
+                    handleWebSocketMessage(message);
+                }
+            };
+
+            ws.onerror = (error) => {
+                log(`✗ WebSocket error: ${error}`);
+                showError('WebSocket connection error');
+            };
+
+            ws.onclose = () => {
+                log('WebSocket closed');
+                updateConnectionStatus('disconnected', 'Disconnected');
+            };
+        }
+
+        // Handle WebSocket messages
+        function handleWebSocketMessage(message) {
+            if (message.type === 'executing') {
+                const data = message.data;
+
+                if (data.prompt_id === currentPromptId) {
+                    if (data.node === null) {
+                        // Execution complete
+                        log('✓ Execution complete!');
+                        hideProgress();
+                        retrieveResults();
+                    } else {
+                        // Node executing
+                        const nodeName = workflowTemplate[data.node]?._meta?.title || `Node ${data.node}`;
+                        log(`Executing: ${nodeName}`);
+                        updateProgress(nodeName);
+                    }
+                }
+            } else if (message.type === 'progress') {
+                const { value, max } = message.data;
+                const percent = (value / max) * 100;
+                document.getElementById('progressBar').style.width = `${percent}%`;
+            } else if (message.type === 'status') {
+                log(`Status: ${JSON.stringify(message.data)}`);
+            }
+        }
+
+        // Retrieve results from history
+        async function retrieveResults() {
+            try {
+                log(`Retrieving results for prompt ID: ${currentPromptId}`);
+
+                const response = await fetch(`${serverUrl}/history/${currentPromptId}`);
+                const history = await response.json();
+
+                const promptHistory = history[currentPromptId];
+                if (!promptHistory || !promptHistory.outputs) {
+                    throw new Error('No outputs found in history');
+                }
+
+                // Find the video output node (VHS_VideoCombine)
+                for (const nodeId in promptHistory.outputs) {
+                    const output = promptHistory.outputs[nodeId];
+
+                    if (output.gifs && output.gifs.length > 0) {
+                        const video = output.gifs[0];
+                        await displayVideo(video);
+                        log('✓ Video loaded successfully');
+                        return;
+                    }
+                }
+
+                throw new Error('No video output found');
+
+            } catch (error) {
+                log(`✗ Error retrieving results: ${error.message}`);
+                showError(`Failed to retrieve results: ${error.message}`);
+            } finally {
+                disableForm(false);
+                if (ws) ws.close();
+            }
+        }
+
+        // Display video result
+        async function displayVideo(videoInfo) {
+            const { filename, subfolder, type } = videoInfo;
+            const params = new URLSearchParams({
+                filename,
+                subfolder: subfolder || '',
+                type: type || 'output'
+            });
+
+            const videoUrl = `${serverUrl}/view?${params}`;
+
+            const videoElement = document.getElementById('resultVideo');
+            videoElement.src = videoUrl;
+
+            document.getElementById('placeholderSection').classList.add('hidden');
+            document.getElementById('resultSection').classList.remove('hidden');
+        }
+
+        // Download video
+        async function downloadVideo() {
+            const videoElement = document.getElementById('resultVideo');
+            const videoUrl = videoElement.src;
+
+            if (!videoUrl) {
+                showError('No video available to download');
+                return;
+            }
+
+            try {
+                log('Downloading video...');
+
+                // Fetch the video as a blob
+                const response = await fetch(videoUrl);
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                }
+
+                const blob = await response.blob();
+
+                // Create a temporary URL for the blob
+                const blobUrl = URL.createObjectURL(blob);
+
+                // Create a download link and trigger it
+                const link = document.createElement('a');
+                link.href = blobUrl;
+                link.download = `infinitetalk_${Date.now()}.mp4`;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+
+                // Clean up the blob URL after a short delay
+                setTimeout(() => URL.revokeObjectURL(blobUrl), 100);
+
+                log('✓ Video download initiated');
+            } catch (error) {
+                log(`✗ Download failed: ${error.message}`);
+                showError(`Failed to download video: ${error.message}`);
+            }
+        }
+
+        // Clear results
+        function clearResults() {
+            document.getElementById('resultSection').classList.add('hidden');
+            document.getElementById('placeholderSection').classList.remove('hidden');
+            document.getElementById('resultVideo').src = '';
+            log('Results cleared');
+        }
+
+        // Show/hide progress
+        function showProgress() {
+            document.getElementById('progressSection').classList.remove('hidden');
+            document.getElementById('errorSection').classList.add('hidden');
+            document.getElementById('progressBar').style.width = '0%';
+            document.getElementById('progressText').textContent = 'Starting...';
+        }
+
+        function hideProgress() {
+            document.getElementById('progressSection').classList.add('hidden');
+        }
+
+        function updateProgress(nodeName) {
+            document.getElementById('progressText').textContent = 'Processing...';
+            document.getElementById('currentNode').textContent = `Current: ${nodeName}`;
+        }
+
+        // Show/hide error
+        function showError(message) {
+            const errorElement = document.getElementById('errorMessage');
+            // Convert newlines to <br> tags for display
+            errorElement.innerHTML = message.replace(/\n/g, '<br>');
+            document.getElementById('errorSection').classList.remove('hidden');
+            hideProgress();
+            disableForm(false);
+        }
+
+        function hideError() {
+            document.getElementById('errorSection').classList.add('hidden');
+        }
+
+        // Enable/disable form
+        function disableForm(disabled) {
+            const btn = document.getElementById('generateBtn');
+            btn.disabled = disabled;
+            btn.textContent = disabled ? 'Generating...' : 'Generate Video';
+        }
+
+        // Logging
+        function log(message, data = null) {
+            const logElement = document.getElementById('executionLog');
+            const timestamp = new Date().toLocaleTimeString();
+            const logLine = document.createElement('div');
+            logLine.className = 'mb-1';
+
+            let logText = `[${timestamp}] ${message}`;
+            if (data) {
+                logText += ` ${JSON.stringify(data, null, 2)}`;
+            }
+
+            logLine.textContent = logText;
+            logElement.appendChild(logLine);
+            logElement.scrollTop = logElement.scrollHeight;
+
+            console.log(logText);
+        }
+
+        // Generate UUID
+        function generateUUID() {
+            return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+                const r = Math.random() * 16 | 0;
+                const v = c === 'x' ? r : (r & 0x3 | 0x8);
+                return v.toString(16);
+            });
+        }
+    </script>
+</body>
+</html>

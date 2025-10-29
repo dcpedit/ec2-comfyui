@@ -24,6 +24,14 @@ PUBLIC_IP=$(aws ec2 describe-instances \
     --query 'Reservations[0].Instances[0].PublicIpAddress' \
     --output text)
 
+# Check if IP has changed
+if [ -f .ec2_public_ip ]; then
+    OLD_IP=$(cat .ec2_public_ip)
+    if [ "$PUBLIC_IP" != "$OLD_IP" ]; then
+        echo "Public IP changed: $OLD_IP -> $PUBLIC_IP"
+    fi
+fi
+
 echo "$PUBLIC_IP" > .ec2_public_ip
 
 # Wait for SSH to be available

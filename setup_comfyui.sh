@@ -62,6 +62,7 @@ done
 # Configuration
 INSTANCE_TYPE="${EC2_INSTANCE_TYPE:-g6.xlarge}"
 VOLUME_SIZE="${EC2_VOLUME_SIZE:-150}"
+AVAILABILITY_ZONE="${EC2_AVAILABILITY_ZONE:-}"
 
 # Colors for output
 RED='\033[0;31m'
@@ -211,6 +212,13 @@ check_existing_instance() {
 launch_instance() {
     log "Creating EC2 instance..."
 
+    # Build placement argument if availability zone is specified
+    local placement_arg=""
+    if [ -n "$AVAILABILITY_ZONE" ]; then
+        placement_arg="--placement AvailabilityZone=$AVAILABILITY_ZONE"
+        log "Using availability zone: $AVAILABILITY_ZONE"
+    fi
+
     # Launch instance without user-data
     INSTANCE_ID=$(aws ec2 run-instances \
         --region "$AWS_REGION" \
@@ -220,6 +228,7 @@ launch_instance() {
         --security-group-ids "$EC2_SECURITY_GROUP" \
         --block-device-mappings "[{\"DeviceName\":\"/dev/sda1\",\"Ebs\":{\"VolumeSize\":$VOLUME_SIZE,\"VolumeType\":\"gp3\"}}]" \
         --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=ComfyUI},{Key=Project,Value=ComfyUI-StableDiffusion}]" \
+        $placement_arg \
         --query 'Instances[0].InstanceId' \
         --output text)
 
@@ -280,7 +289,7 @@ run_setup_script() {
 
     # Run the setup script with environment variables and stream output
     ssh -i "$PRIVATE_KEY" -o StrictHostKeyChecking=no ubuntu@"$public_ip" \
-        "sudo S3_MODEL_BUCKET=$S3_MODEL_BUCKET AWS_REGION=$AWS_REGION /tmp/setup.sh" 2>&1 | while read line; do
+        "sudo AWS_REGION=$AWS_REGION /tmp/setup.sh" 2>&1 | while read line; do
             echo "[$(date +'%H:%M:%S')] $line"
             # Check for completion message
             if echo "$line" | grep -q "ComfyUI setup completed successfully"; then
@@ -329,106 +338,6 @@ monitor_setup_progress() {
     log "Setup monitoring ended."
 }
 
-# Create stop instance function
-create_stop_script() {
-    cat > stop_instance.sh << 'EOF'
-#!/bin/bash
-set -euo pipefail
-
-# Load environment variables
-export $(grep -v '^#' .env | xargs)
-
-if [ ! -f .ec2_instance_id ]; then
-    echo "Error: .ec2_instance_id file not found. Instance may not be running."
-    exit 1
-fi
-
-INSTANCE_ID=$(cat .ec2_instance_id)
-
-echo "Stopping instance: $INSTANCE_ID"
-echo "Running: aws ec2 stop-instances --region $AWS_REGION --instance-ids $INSTANCE_ID"
-aws ec2 stop-instances --region "$AWS_REGION" --instance-ids "$INSTANCE_ID"
-
-if [ $? -eq 0 ]; then
-    echo "Stop command executed successfully"
-else
-    echo "ERROR: Stop command failed with exit code $?"
-    exit 1
-fi
-
-echo "Waiting for instance to stop..."
-aws ec2 wait instance-stopped --region "$AWS_REGION" --instance-ids "$INSTANCE_ID"
-
-if [ $? -eq 0 ]; then
-    echo "Instance stopped successfully!"
-    echo "To start again, run: ./start_instance.sh or aws ec2 start-instances --region $AWS_REGION --instance-ids $INSTANCE_ID"
-else
-    echo "WARNING: Instance may not have stopped properly"
-    exit 1
-fi
-EOF
-    chmod +x stop_instance.sh
-    log "Created stop_instance.sh script"
-}
-
-# Create start instance function
-create_start_script() {
-    cat > start_instance.sh << 'EOF'
-#!/bin/bash
-set -euo pipefail
-
-# Load environment variables
-export $(grep -v '^#' .env | xargs)
-
-if [ ! -f .ec2_instance_id ]; then
-    echo "Error: .ec2_instance_id file not found. Instance may not exist."
-    exit 1
-fi
-
-INSTANCE_ID=$(cat .ec2_instance_id)
-
-echo "Starting instance: $INSTANCE_ID"
-aws ec2 start-instances --region "$AWS_REGION" --instance-ids "$INSTANCE_ID"
-
-echo "Waiting for instance to be running..."
-aws ec2 wait instance-running --region "$AWS_REGION" --instance-ids "$INSTANCE_ID"
-
-# Get new public IP
-PUBLIC_IP=$(aws ec2 describe-instances \
-    --region "$AWS_REGION" \
-    --instance-ids "$INSTANCE_ID" \
-    --query 'Reservations[0].Instances[0].PublicIpAddress' \
-    --output text)
-
-echo "$PUBLIC_IP" > .ec2_public_ip
-
-# Wait for SSH to be available
-echo "Waiting for SSH to be available..."
-max_attempts=30
-attempt=1
-while [ $attempt -le $max_attempts ]; do
-    if ssh -i "$PRIVATE_KEY" -o StrictHostKeyChecking=no -o ConnectTimeout=5 ubuntu@"$PUBLIC_IP" echo "SSH ready" 2>/dev/null; then
-        echo "SSH is ready!"
-        break
-    fi
-    echo -n "."
-    sleep 5
-    ((attempt++))
-done
-
-# Ensure AWS credentials are available for root
-echo "Ensuring AWS credentials are available for root user..."
-ssh -i "$PRIVATE_KEY" -o StrictHostKeyChecking=no ubuntu@"$PUBLIC_IP" \
-    "sudo mkdir -p /root/.aws && sudo cp ~/.aws/credentials /root/.aws/ 2>/dev/null && sudo cp ~/.aws/config /root/.aws/ 2>/dev/null || echo 'Note: AWS credentials not found in ~/.aws/'" 2>/dev/null
-
-echo "Instance started successfully!"
-echo "Public IP: $PUBLIC_IP"
-echo "SSH: ssh -i $PRIVATE_KEY ubuntu@$PUBLIC_IP"
-EOF
-    chmod +x start_instance.sh
-    log "Created start_instance.sh script"
-}
-
 # Main execution
 main() {
     log "Starting EC2 setup for ComfyUI..."
@@ -474,10 +383,6 @@ main() {
             "sudo rm -f /tmp/comfyui_setup_complete && echo 'Setup completion flag removed'"
     fi
 
-    # Create helper scripts
-    create_stop_script
-    create_start_script
-
     log "Instance ready and setup script copied!"
     echo ""
     echo "Instance Details:"
@@ -510,7 +415,7 @@ main() {
         2)
             log "Starting setup script in background..."
             ssh -i "$PRIVATE_KEY" -o StrictHostKeyChecking=no ubuntu@"$PUBLIC_IP" \
-                "nohup sudo S3_MODEL_BUCKET=$S3_MODEL_BUCKET AWS_REGION=$AWS_REGION /tmp/setup.sh > /tmp/setup.log 2>&1 &"
+                "nohup sudo AWS_REGION=$AWS_REGION /tmp/setup.sh > /tmp/setup.log 2>&1 &"
             log "Setup script started in background"
             echo ""
             read -p "Monitor progress now? (y/n): " -n 1 -r
@@ -527,7 +432,7 @@ main() {
             echo ""
             echo "To run setup manually:"
             echo "  ssh -i $PRIVATE_KEY ubuntu@$PUBLIC_IP"
-            echo "  sudo S3_MODEL_BUCKET=$S3_MODEL_BUCKET AWS_REGION=$AWS_REGION /tmp/setup.sh"
+            echo "  sudo AWS_REGION=$AWS_REGION /tmp/setup.sh"
             echo ""
             echo "To monitor progress:"
             echo "  tail -f /tmp/setup.log"

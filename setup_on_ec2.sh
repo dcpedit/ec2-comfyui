@@ -1,8 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-# Define S3 bucket and AWS Region - should be set via environment variable or default
-S3_MODEL_BUCKET="${S3_MODEL_BUCKET:-comfyui-models-archive-1758833402}"
+# Define AWS Region - should be set via environment variable or default
 AWS_REGION="${AWS_REGION:-us-east-1}"
 
 # Check if setup already completed
@@ -13,7 +12,6 @@ if [ -f "$SETUP_COMPLETE_FLAG" ]; then
 fi
 
 echo "[$(date +'%Y-%m-%d %H:%M:%S')] Starting ComfyUI setup on EC2..."
-echo "[$(date +'%Y-%m-%d %H:%M:%S')] Using S3 bucket: $S3_MODEL_BUCKET"
 
 # Define log function
 log() {
@@ -121,42 +119,11 @@ cd /app/ComfyUI
 log "Configuring AWS CLI..."
 aws configure set region $AWS_REGION
 
-# Set up S3 sync for models
-log "Setting up model storage..."
-mkdir -p /app/ComfyUI/models
-
-# Test S3 access first
-log "Testing S3 access..."
-if ! aws s3 ls "s3://$S3_MODEL_BUCKET" >/dev/null 2>&1; then
-    log "WARNING: Cannot access S3 bucket s3://$S3_MODEL_BUCKET"
-    log "Please ensure AWS credentials are configured or instance has IAM role"
-    log "Continuing setup without S3 sync..."
-    touch /app/ComfyUI/models/.s3_sync_skipped
-else
-    # Sync models from S3
-    log "Syncing models from S3 bucket: s3://$S3_MODEL_BUCKET"
-    log "This may take some time depending on model sizes..."
-
-    # Run sync with progress
-    if aws s3 sync "s3://$S3_MODEL_BUCKET/comfyui/models" /app/ComfyUI/models 2>&1 | while read line; do
-        if echo "$line" | grep -q "download:"; then
-            filename=$(echo "$line" | sed 's/.*download: s3:\/\/[^\/]*\/\(.*\) to .*/\1/')
-            log "⬇️  Downloading: $filename"
-        elif [ -n "$line" ]; then
-            log "$line"
-        fi
-    done; then
-        log "✅ Models synced successfully from S3"
-        log "Model directory contents:"
-        ls -la /app/ComfyUI/models
-    else
-        log "WARNING: S3 sync failed, continuing setup but models may not be available"
-    fi
-fi
-
 # Install Sage Attention
 log "Installing Sage Attention (triton + sageattention)..."
-pip install triton sageattention
+pip install triton onnxruntime-gpu==1.22.0
+# Install sageattention without build isolation so it can access torch
+pip install --no-build-isolation sageattention
 
 # Test Sage Attention installation
 log "Testing Sage Attention installation..."
@@ -242,6 +209,11 @@ log "To start now: sudo systemctl start comfyui.service"
 log "Setting file permissions..."
 chown -R ubuntu:ubuntu /app
 chmod -R 755 /app
+
+# Ensure models directory exists
+log "Creating models directory..."
+mkdir -p /app/ComfyUI/models
+chown -R ubuntu:ubuntu /app/ComfyUI/models
 
 # Mark setup as complete
 touch "$SETUP_COMPLETE_FLAG"
